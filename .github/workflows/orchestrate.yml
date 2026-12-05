@@ -1,0 +1,55 @@
+name: PavelAI CI Orchestrator
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/scripts/**"
+      - ".github/workflows/**"
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: Target repository
+        required: true
+        type: choice
+        options: [backend, desktop]
+      operation:
+        description: Verify permissions, dispatch Desktop CI, or rerun reviewed failed jobs
+        required: true
+        type: choice
+        options: [verify, dispatch, rerun]
+      ref:
+        description: Branch or tag for Desktop CI dispatch
+        required: false
+        default: main
+        type: string
+      run_id:
+        description: Exact failed Actions run ID to inspect and rerun
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  orchestrate:
+    name: ${{ github.event_name == 'push' && 'Safe permission self-check' || format('{0} / {1}', inputs.repository, inputs.operation) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    concurrency:
+      group: pavelai-ci-${{ inputs.repository || 'verify' }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out orchestrator code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run bounded orchestration
+        env:
+          PAVELAI_ADMIN_TOKEN: ${{ secrets.PAVELAI_ADMIN_TOKEN }}
+          TARGET: ${{ inputs.repository || 'backend' }}
+          MODE: ${{ github.event_name == 'push' && 'verify' || inputs.operation }}
+          REF: ${{ inputs.ref || 'main' }}
+          RUN_ID: ${{ inputs.run_id || '' }}
+        run: python3 .github/scripts/orchestrator.py
+
