@@ -1,0 +1,38 @@
+name: PavelAI visibility recovery
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+  workflow_run:
+    workflows: [PavelAI CI Orchestrator]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  recover:
+    name: Recover ${{ matrix.target }} visibility
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: backend
+          - target: desktop
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: pavelai-ci-${{ matrix.target }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out orchestrator code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore target visibility and verify
+        env:
+          PAVELAI_ADMIN_TOKEN: ${{ secrets.PAVELAI_ADMIN_TOKEN }}
+          TARGET: ${{ matrix.target }}
+        run: python3 .github/scripts/recover.py
+
