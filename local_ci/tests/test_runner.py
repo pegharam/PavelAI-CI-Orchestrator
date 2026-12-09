@@ -110,6 +110,21 @@ class LocalRunnerTests(unittest.TestCase):
         result = runner.monitor_once(FakeClient())
         self.assertTrue(any(x.get("status") == "skipped" and "fork" in x.get("reason", "") for x in result))
 
+    def test_monitor_lists_unknown_pavelai_repo_without_running_it(self):
+        class FakeClient:
+            def list_repositories(self):
+                return [{"name": "PavelAI-NewThing", "full_name": "pegharam/PavelAI-NewThing", "default_branch": "trunk"}]
+            def commit_sha(self, _repo, ref):
+                self.assert_ref = ref
+                return "d" * 40
+            def pull_requests(self, _repo): return []
+            def download_snapshot(self, *_args): raise AssertionError("Unknown profile must not execute")
+        client = FakeClient()
+        result = runner.monitor_once(client)
+        self.assertEqual(result[0]["status"], "skipped")
+        self.assertEqual(client.assert_ref, "trunk")
+        self.assertEqual(runner.repo_refs()[0][0], "pegharam/PavelAI-NewThing")
+
     def test_postgres_url_must_be_local_and_test_named(self):
         remote = runner.run_profile("backend", Path(self.temp.name), "postgresql://db.example/prod_test")
         self.assertEqual(remote["status"], "failed")

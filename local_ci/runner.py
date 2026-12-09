@@ -242,10 +242,24 @@ def monitor_once(client=None) -> list[dict]:
     for repo in repositories:
         name, full_name = repo.get("name", ""), repo.get("full_name", "")
         profile = supported.get(name)
+        branch = repo.get("default_branch") or "main"
+        default_sha = client.commit_sha(full_name, branch)
         if not profile:
-            results.append({"repo": full_name, "status": "skipped", "reason": "No audited local CI profile exists for this PavelAI repository."})
+            refs = [(branch, default_sha)]
+            for pr in client.pull_requests(full_name):
+                head = pr.get("head") or {}
+                sha = (head.get("sha") or "").strip()
+                if sha:
+                    refs.append((f"PR #{pr.get('number')}", sha))
+            with LOCK, db_conn() as db:
+                for ref_name, sha in refs:
+                    db.execute("INSERT OR REPLACE INTO refs VALUES (?, ?, ?, ?, ?)",
+                               (full_name, ref_name, sha, f"https://github.com/{full_name}/tree/{sha}", now()))
+                db.execute("INSERT INTO monitor_events(created,status,message) VALUES (?,?,?)",
+                           (now(), "skipped", f"{full_name}: no audited CI profile; branches/PR heads listed but no code executed."))
+            results.append({"repo": full_name, "status": "skipped", "reason": "No audited local CI profile exists; ref metadata was recorded and no code was executed."})
             continue
-        refs = [(repo.get("default_branch") or "main", client.commit_sha(full_name, repo.get("default_branch") or "main"), profile)]
+        refs = [(branch, default_sha, profile)]
         for pr in client.pull_requests(full_name):
             head = pr.get("head") or {}
             # Never execute code from a fork automatically.
