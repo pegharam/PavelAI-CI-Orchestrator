@@ -113,10 +113,10 @@ class LocalRunnerTests(unittest.TestCase):
     def test_postgres_url_must_be_local_and_test_named(self):
         remote = runner.run_profile("backend", Path(self.temp.name), "postgresql://db.example/prod_test")
         self.assertEqual(remote["status"], "failed")
-        self.assertIn("localhost", remote["summary"])
+        self.assertIn("localhost", remote["details"][0]["reason"])
         production = runner.run_profile("backend", Path(self.temp.name), "postgresql://localhost/production")
         self.assertEqual(production["status"], "failed")
-        self.assertIn("localhost", production["summary"])
+        self.assertIn("localhost", production["details"][0]["reason"])
 
 
 if __name__ == "__main__":

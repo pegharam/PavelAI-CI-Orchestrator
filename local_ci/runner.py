@@ -6,14 +6,12 @@ and never passes GitHub credentials into test/build subprocesses.
 from __future__ import annotations
 
 import argparse
-import concurrent.futures
 from contextlib import contextmanager
 import datetime as dt
 import html
 import json
 import os
 from pathlib import Path
-import platform
 import shutil
 import sqlite3
 import subprocess
@@ -199,11 +197,14 @@ def run_profile(profile: str, source: Path, postgres_url: str | None = None,
         if profile == "backend" and sys.version_info[:2] != (3, 13):
             warnings.append(f"Python runtime is {sys.version_info.major}.{sys.version_info.minor}; GitHub backend workflow uses Python 3.13 (repo .python-version currently says 3.14.2).")
         if profile in ("backend", "desktop", "backend-desktop", "dashboard"):
-            version = subprocess.run(["node", "--version"], env=clean_env(), text=True,
-                                     capture_output=True, timeout=10, check=False)
             expected = "20" if profile == "backend" else "22"
-            if version.returncode == 0 and not version.stdout.strip().lstrip("v").startswith(expected + "."):
-                warnings.append(f"Node runtime is {version.stdout.strip()}; the corresponding GitHub workflow uses Node {expected}.")
+            try:
+                version = subprocess.run(["node", "--version"], env=clean_env(), text=True,
+                                         capture_output=True, timeout=10, check=False)
+                if version.returncode == 0 and not version.stdout.strip().lstrip("v").startswith(expected + "."):
+                    warnings.append(f"Node runtime is {version.stdout.strip()}; the corresponding GitHub workflow uses Node {expected}.")
+            except (FileNotFoundError, subprocess.TimeoutExpired):
+                warnings.append("Node runtime is not available; JavaScript steps will be marked skipped.")
         source = source.resolve(strict=True)
         if not source.is_dir():
             raise ValueError(f"Source path is not a directory: {source}")
@@ -218,12 +219,12 @@ def run_profile(profile: str, source: Path, postgres_url: str | None = None,
                     break
         states = {d["status"] for d in details}
         status = "failed" if "failed" in states else ("passed" if details and "skipped" not in states and not warnings else "partial")
-        summary = f"{sum(d['status']=='passed' for d in details)} passed, {sum(d['status']=='failed' for d in details)} failed, {sum(d['status']=='skipped' for d in details)} skipped"
     except Exception as exc:
         status, summary = "failed", f"{type(exc).__name__}: {exc}"
         details.append({"name": "Runner", "status": "failed", "reason": summary, "output": ""})
     for warning in warnings:
         details.append({"name": "Note", "status": "skipped", "reason": warning, "output": ""})
+    summary = f"{sum(d['status']=='passed' for d in details)} passed, {sum(d['status']=='failed' for d in details)} failed, {sum(d['status']=='skipped' for d in details)} skipped"
     finished = now()
     record(run_id, profile, source_label, started, finished, status, summary, details)
     return {"id": run_id, "profile": profile, "status": status, "summary": summary, "details": details,
